@@ -49,8 +49,11 @@ h2{font-weight:800;font-size:26px;line-height:1.15;letter-spacing:-.02em;margin-
 .notice p{color:var(--muted);margin:8px 0 18px}
 .btn{border:0;background:var(--accent);color:var(--accent-ink);padding:10px 20px;border-radius:999px;font-weight:600;display:inline-block;text-decoration:none}
 .btn.alt{background:var(--chip);color:var(--ink)}
-.modal{display:none;position:fixed;top:0;left:0;right:0;bottom:0;z-index:20;background:rgba(4,22,20,.88);overflow:auto;-webkit-overflow-scrolling:touch}
+.modal{display:none;position:fixed;top:0;left:0;right:0;bottom:0;z-index:20;background:rgba(4,22,20,.88);overflow:auto;-webkit-overflow-scrolling:touch;opacity:0;transition:opacity .22s}
 .modal.open{display:block}
+.modal.show{opacity:1}
+.modal .sheet{transform:translateY(28px) scale(.97);transition:transform .3s cubic-bezier(.2,.8,.2,1)}
+.modal.show .sheet{transform:none}
 .sheet{width:calc(100% - 20px);max-width:1040px;margin:3vh auto;background:var(--surface);border-radius:16px;overflow:hidden}
 .frame{position:relative;padding-top:56.25%;background:#000}
 .frame iframe,.frame .poster{position:absolute;top:0;left:0;width:100%;height:100%;border:0}
@@ -87,6 +90,19 @@ h2{font-weight:800;font-size:26px;line-height:1.15;letter-spacing:-.02em;margin-
 .rmeta small{display:block;color:var(--muted);font-size:12.5px;margin-top:3px}
 .rrow .l{height:12px;border-radius:6px;background:var(--chip);margin-bottom:8px}
 .rrow .l+.l{width:60%}
+@keyframes rise{from{opacity:0;transform:translateY(14px)}}
+@keyframes fadein{from{opacity:0}}
+.card{animation:rise .4s cubic-bezier(.2,.8,.2,1) backwards;transition:transform .15s}
+.rrow{animation:rise .35s cubic-bezier(.2,.8,.2,1) backwards;transition:transform .15s}
+.card:active,.rrow:active,.btn:active,.chip:active,.icon:active{transform:scale(.96)}
+.btn,.icon{transition:transform .15s}
+.chip{transition:background .2s,color .2s,transform .15s}
+.seg button{transition:background .2s,color .2s}
+.swap{animation:rise .3s ease-out backwards}
+.sheet>.frame,.sheet>.info{animation:fadein .3s ease-out backwards}
+.sheet>.rel{animation:rise .35s ease-out .08s backwards}
+body{transition:background-color .3s,color .3s}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media (max-width:640px){form{order:3;flex-basis:100%;max-width:none;margin:10px 0 0}.bar .icon{margin-left:auto}}
 </style>
 </head>
@@ -176,7 +192,7 @@ function render(list){
   if (!list.length) return notice('Nada encontrado', 'Tente outras palavras ou escolha uma categoria acima.');
   grid.innerHTML = list.map(function(v, i){
     var views = (v.views != null && v.views !== '' && v.views >= 0) ? compact(v.views) + ' views' : '';
-    return '<button class="card" data-i="' + i + '"><div class="thumb"><img src="' + esc(v.thumb) + '" alt=""><span class="dur">' + (v.dur > 0 ? fmtDur(v.dur) : 'Ao vivo') + '</span></div>' +
+    return '<button class="card" data-i="' + i + '" style="animation-delay:' + (i * 45) + 'ms"><div class="thumb"><img src="' + esc(v.thumb) + '" alt=""><span class="dur">' + (v.dur > 0 ? fmtDur(v.dur) : 'Ao vivo') + '</span></div>' +
       '<div class="meta"><b>' + esc(v.title) + '</b><small>' + esc(v.channel) + '</small><small>' + [views, esc(v.when)].filter(Boolean).join(' • ') + '</small></div></button>';
   }).join('');
   grid._list = list;
@@ -184,6 +200,7 @@ function render(list){
 function go(q, label){
   var my = ++token; cur = [q, label];
   title.textContent = q ? 'Resultados para “' + q + '”' : 'Em alta no Brasil';
+  title.classList.remove('swap'); void title.offsetWidth; title.classList.add('swap');
   all('.chip').forEach(function(c){ c.setAttribute('aria-pressed', String(label != null && c.getAttribute('data-q') === label)); });
   skeleton();
   piped(q).then(function(list){ if (my === token) render(list); }, function(){
@@ -192,13 +209,17 @@ function go(q, label){
 }
 
 /* ---------- Janelas ---------- */
-function openM(id){ $(id).className = 'modal open'; }
+function openM(id){ var m = $(id); m.className = 'modal open'; void m.offsetWidth; m.className = 'modal open show'; }
 function closeM(id){
-  $(id).className = 'modal';
-  if (id === '#player') {
-    $('#sheet').innerHTML = '';
-    if (freed && grid._list) { freed = false; render(grid._list); window.scrollTo(0, lastY); }
-  }
+  var m = $(id); if (m._closing || m.className.indexOf('open') < 0) return;
+  m._closing = true; m.className = 'modal open';
+  setTimeout(function(){
+    m.className = 'modal'; m._closing = false;
+    if (id === '#player') {
+      $('#sheet').innerHTML = '';
+      if (freed && grid._list) { freed = false; render(grid._list); window.scrollTo(0, lastY); }
+    }
+  }, 240);
 }
 ['#player', '#settings'].forEach(function(id){ $(id).addEventListener('click', function(e){ if (e.target === $(id)) closeM(id); }); });
 
@@ -217,17 +238,15 @@ function play(v){
   var watch = 'https://www.youtube.com/watch?v=' + wid;
   var poster = v.thumb || 'https://i.ytimg.com/vi/' + wid + '/hqdefault.jpg';
   var posterHTML = '<a class="poster" href="' + watch + '" target="_blank" rel="noopener"><img src="' + esc(poster) + '" alt=""><span class="pbtn"></span><em>Assistir no YouTube</em></a>';
-  var blocked = 'O player embutido não abriu neste aparelho ou para este vídeo. Toque na capa para assistir no YouTube.';
   $('#sheet').innerHTML = '<div class="frame" id="frame">' + (web ? '<div id="yt"></div>' : posterHTML) + '</div>' +
     '<div class="info"><h3>' + esc(v.title || 'Vídeo do YouTube') + '</h3><p>' + esc(v.channel || '') + '</p>' +
-    '<p class="hint">' + (web ? 'Se o player não carregar, a capa abre o vídeo direto no YouTube.' : blocked) + '</p>' +
-    '<div class="acts"><a class="btn alt" href="' + watch + '" target="_blank" rel="noopener">Abrir no YouTube</a><button class="btn" id="close">Fechar</button></div></div>';
+    '<div class="acts"><button class="btn" id="close">Fechar</button></div></div>';
   $('#close').onclick = function(){ closeM('#player'); };
   loadRelated(v);
   openM('#player');
   if (grid._list && grid.querySelector('.card')) { freed = true; lastY = window.pageYOffset || 0; grid.innerHTML = ''; }
   if (web) {
-    var fail = function(){ var f = $('#frame'); if (f) { f.innerHTML = posterHTML; var h = $('.hint'); if (h) h.textContent = blocked; } };
+    var fail = function(){ var f = $('#frame'); if (f) { f.innerHTML = posterHTML; } };
     loadYT().then(function(){
       new YT.Player('yt', { host: 'https://www.youtube-nocookie.com', videoId: v.id, width: '100%', height: '100%',
         playerVars: { autoplay: 1, rel: 0, playsinline: 1, origin: location.origin }, events: { onError: fail } });
@@ -258,7 +277,7 @@ function vw(n){ return (typeof compact === 'function') ? compact(n) : nf.format(
 function relRows(list){
   return list.map(function(v, i){
     var views = (v.views != null && v.views !== '' && v.views >= 0) ? vw(v.views) + ' views' : '';
-    return '<button class="rrow" data-i="' + i + '"><div class="rth"><img src="' + esc(v.thumb) + '" alt=""><span class="dur">' + (v.dur > 0 ? fmtDur(v.dur) : 'Ao vivo') + '</span></div>' +
+    return '<button class="rrow" data-i="' + i + '" style="animation-delay:' + (i * 40) + 'ms"><div class="rth"><img src="' + esc(v.thumb) + '" alt=""><span class="dur">' + (v.dur > 0 ? fmtDur(v.dur) : 'Ao vivo') + '</span></div>' +
       '<div class="rmeta"><b>' + esc(v.title) + '</b><small>' + esc(v.channel) + '</small><small>' + [views, esc(v.when)].filter(Boolean).join(' • ') + '</small></div></button>';
   }).join('');
 }
